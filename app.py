@@ -3,9 +3,7 @@ import streamlit as st
 from langchain_community.vectorstores import FAISS
 from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_community.tools import DuckDuckGoSearchRun
 from langchain_core.prompts import PromptTemplate
-from langchain_core.runnables import RunnablePassthrough
 from langchain_core.output_parsers import StrOutputParser
 
 st.title("📋 SEBI & Financial Regulatory Assistant")
@@ -28,8 +26,16 @@ try:
         temperature=0
     )
 
-    # Web search tool
-    search = DuckDuckGoSearchRun()
+    # Web search
+    from ddgs import DDGS
+
+    def web_search(query):
+        with DDGS() as ddgs:
+            results = ddgs.text(query, max_results=5)
+            return "\n\n".join([
+                f"Title: {r['title']}\n{r['body']}"
+                for r in results
+            ])
 
     prompt = PromptTemplate.from_template("""
     You are a helpful financial regulatory assistant.
@@ -53,11 +59,11 @@ try:
 
     st.write("✅ Ready — ask me anything!")
 
-    # Add search mode toggle
+    # Search mode toggle
     search_mode = st.radio(
         "Search mode:",
-        ["SEBI Documents only", 
-         "Web Search only", 
+        ["SEBI Documents only",
+         "Web Search only",
          "Both (Recommended)"]
     )
 
@@ -68,16 +74,18 @@ try:
 
             # Get context based on mode
             if search_mode == "SEBI Documents only":
-                docs = retriever.get_relevant_documents(query)
+                docs = retriever.invoke(query)
                 context = format_docs(docs)
                 web_results = "Not used"
+
             elif search_mode == "Web Search only":
                 context = "Not used"
-                web_results = search.run(query)
+                web_results = web_search(query)
+
             else:
-                docs = retriever.get_relevant_documents(query)
+                docs = retriever.invoke(query)
                 context = format_docs(docs)
-                web_results = search.run(query)
+                web_results = web_search(query)
 
             # Generate answer
             chain = prompt | llm | StrOutputParser()
@@ -92,7 +100,7 @@ try:
 
             if search_mode != "Web Search only":
                 st.write("**Source documents:**")
-                for doc in retriever.get_relevant_documents(query):
+                for doc in retriever.invoke(query):
                     st.write(f"📄 {doc.metadata['source']}")
 
 except Exception as e:
